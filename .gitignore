@@ -119,5 +119,11 @@ dmypy.json
 #*.png
 #*.pdf
 temp/
-output/ 
+output/
 # playground/
+
+# Local test documents (proprietary) and parser outputs
+/*.pdf
+/*.PDF
+old_output/
+output_dpi*/
