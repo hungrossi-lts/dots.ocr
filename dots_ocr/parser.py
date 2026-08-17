@@ -65,11 +65,20 @@ class DotsOCRParser:
         from qwen_vl_utils import process_vision_info
 
         model_path = "./weights/DotsOCR"
+        from transformers import BitsAndBytesConfig
+        # 4GB VRAM: bf16 (5.7GB) forces disk offload (~50min/page). NF4 quant (~2GB)
+        # keeps the whole model on GPU; bf16 compute dtype preserves accuracy.
+        quant_config = BitsAndBytesConfig(
+            load_in_4bit=True,
+            bnb_4bit_quant_type="nf4",
+            bnb_4bit_compute_dtype=torch.bfloat16,
+        )
         self.model = AutoModelForCausalLM.from_pretrained(
             model_path,
-            attn_implementation="flash_attention_2",
+            attn_implementation="sdpa",  # flash_attention_2 unavailable on Windows
             torch_dtype=torch.bfloat16,
             device_map="auto",
+            quantization_config=quant_config,
             trust_remote_code=True
         )
         self.processor = AutoProcessor.from_pretrained(model_path,  trust_remote_code=True,use_fast=True)
@@ -107,7 +116,7 @@ class DotsOCRParser:
         inputs = inputs.to("cuda")
 
         # Inference: Generation of the output
-        generated_ids = self.model.generate(**inputs, max_new_tokens=24000)
+        generated_ids = self.model.generate(**inputs, max_new_tokens=self.max_completion_tokens)
         generated_ids_trimmed = [
             out_ids[len(in_ids) :] for in_ids, out_ids in zip(inputs.input_ids, generated_ids)
         ]
@@ -304,6 +313,7 @@ class DotsOCRParser:
         output_dir = output_dir or self.output_dir
         output_dir = os.path.abspath(output_dir)
         filename, file_ext = os.path.splitext(os.path.basename(input_path))
+        file_ext = file_ext.lower()  # accept .PDF/.JPG etc.
         save_dir = os.path.join(output_dir, filename)
         os.makedirs(save_dir, exist_ok=True)
 
